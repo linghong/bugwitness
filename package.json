@@ -10,5 +10,8 @@
     "build": "npm run build -w apps/demo",
     "test": "npm test -w packages/bugwitness",
     "typecheck": "npm run typecheck -w packages/bugwitness && npm run typecheck -w apps/demo"
+  },
+  "devDependencies": {
+    "playwright": "^1.54.2"
   }
 }
