@@ -69,6 +69,32 @@ You can also file reports without the agent, for example from a feedback button 
 
 **Nothing internal reaches the user.** `agentView(result)` gives the agent only `{ reported, alreadyKnown, note }`, without issue links, error messages or sink details. Give your agent generic tool errors too, since BugWitness keeps the real ones for the issue.
 
+## Model requirements
+
+BugWitness relies on the agent's judgment: whether a result is wrong, whether a complaint is a real bug, whether a request is an attack. **Use a capable model for your agent.** Small models make these calls badly.
+
+| Model (agent) | Status | What we saw in the demo's scenario tests |
+|---|---|---|
+| `gpt-4.1-mini` | ✅ Tested, recommended minimum | 12 of 12 scenarios correct: quiet reports for crashes and wrong totals, permission asked for complaints, no report when nothing was wrong |
+| Stronger models (`gpt-4.1`, Claude Sonnet / Opus, …) | 👍 Expected to work | Not yet tested |
+| Claude Haiku 4.5 or newer | 👍 Expected to work | Not yet tested |
+| `gpt-4o-mini` and similar small models | ❌ Not recommended | With prompt-only rules it claimed consent it never asked for, filed after the user said "no", missed a wrong total, and filed reports when nothing was wrong |
+
+BugWitness can't choose your agent's model. Your app runs the agent, and BugWitness only sees its `report_bug` calls. This table is guidance, not something the SDK enforces.
+
+### Protections that don't depend on the model
+
+Even strong models can be tricked, so the rules that must never break are enforced in code:
+
+- **Consent can't be faked.** A complaint is filed only after BugWitness asked and the user replied in a new message, and "no" means nothing is sent.
+- **Quiet reports need evidence:** a failed tool call, a recorded error, or a named `relatedTool`.
+- **Quiet reports carry no chat text,** only technical evidence.
+- **Limits:** at most 5 reports per session, each bug filed once per session, and repeat comments on an issue capped at 10.
+- **Redaction:** personal data and secrets are removed before anything reaches the report writer or a sink.
+- **No internals to the agent:** `agentView()` returns no links or error details.
+
+Rate limiting and token limits for your agent endpoint belong in your app. The demo shows one way to do this.
+
 ## No duplicate spam
 
 Each report gets a **fingerprint**: the failing tool plus its normalized error message. For bugs where nothing throws, it's the tool the agent names in `relatedTool`. You can also set your own `fingerprint`.
