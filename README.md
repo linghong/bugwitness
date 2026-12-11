@@ -4,13 +4,13 @@
 
 Your agent is the first to hear "checkout is broken." It is also the first to see a tool throw or return a total that makes no sense. Today that knowledge disappears when the chat ends. BugWitness is a small TypeScript SDK that records what the agent did, asks the user for consent, removes personal data, and files a GitHub issue a developer can act on.
 
-- **Live demo:** _<Vercel URL>_
-- **Reports filed by the demo:** _<github.com/OWNER/bugwitness-demo-reports/issues>_
+- **Live demo:** _<Vercel URL>_. Chat with the shop assistant, hit a bug, and let it file the report.
+- **Demo app and the issues it filed:** [linghong/bugwitness-demo](https://github.com/linghong/bugwitness-demo) · [filed issues](https://github.com/linghong/bugwitness-demo/issues?q=label%3Ademo-report)
 
 ## How it works
 
 ```
-user complaint ─┐                         ┌─► GitHub Issue (deduped by fingerprint)
+user complaint ─┐                          ┌─► GitHub Issue (deduped by fingerprint)
                 ├─► agent calls report_bug ┤
 agent notices ──┘   + recorded trace       └─► Slack / any webhook
                     + redaction
@@ -23,10 +23,18 @@ agent notices ──┘   + recorded trace       └─► Slack / any webhook
 4. **Write:** an LLM turns the trace into a title, summary, repro steps, and expected vs. actual behavior. If no LLM is configured, a template writer is used.
 5. **Send:** the report goes to GitHub Issues, where the same bug updates its existing issue instead of opening a new one, and to webhooks or Slack.
 
+## Install
+
+```bash
+npm install github:linghong/bugwitness
+```
+
+The package ships TypeScript source. In Next.js, add `transpilePackages: ["bugwitness"]` to `next.config.mjs`.
+
 ## Quick start
 
 ```ts
-import { createBugWitness, githubSink, openAIWriter } from "bugwitness";
+import { createBugWitness, githubSink, openAIWriter, toOpenAITool } from "bugwitness";
 
 const witness = createBugWitness({
   app: { name: "My Shop", version: "1.4.2" },
@@ -38,45 +46,41 @@ const witness = createBugWitness({
 // per request
 const session = witness.session({ state: body.witnessState });
 const tools = session.wrapTools({ checkout, applyCoupon, searchProducts });
-const reportBug = session.reportBugTool(); // { definition, execute }, works with any LLM tool format
+const reportBug = session.reportBugTool(); // { definition, execute }
 
-// ...run your agent with tools + reportBug.definition...
+// give the agent your tools + toOpenAITool(reportBug.definition)  (or toAnthropicTool)
+// when it calls report_bug → await reportBug.execute(args)
 return Response.json({ reply, witnessState: session.exportState() });
 ```
 
-`toOpenAITool()` and `toAnthropicTool()` convert the `report_bug` definition into each provider's tool format.
+You can also file reports without the agent, for example from a feedback button or an error boundary, with `session.report({ title, trigger, userDescription, userConsented: true })`.
 
-## Demo app: Pinecone Supply Co.
+## Sending issues to a private repo
 
-The demo at `apps/demo` is a small outdoor-gear shop with a chat assistant. It has three planted bugs:
+The issues can go to any repo your token can access, including a private one:
 
-| Bug | Kind | How the report is triggered |
-|---|---|---|
-| Checkout with gift wrap throws `TypeError` | crash | the agent sees the tool error and offers to report it |
-| A coupon *raises* the total | silent logic bug | the user complains and the agent files it |
-| Trail Socks have no price | data bug | the agent notices `NaN` in the results |
+1. Create a fine-grained token at github.com/settings/personal-access-tokens/new. Set **Repository access** to only your repo and **Permissions** to only **Issues: Read and write**.
+2. `githubSink({ token, owner: "your-org", repo: "your-private-repo" })`
 
-## Run locally
-
-```bash
-npm install
-cp apps/demo/.env.example apps/demo/.env.local   # fill in keys
-npm run dev        # http://localhost:3000
-npm test           # SDK tests
-```
-
-Without a GitHub token, reports are printed to the server console.
+Keep the token in a server-side environment variable. It must never reach the browser.
 
 ## Security
 
-- Secrets stay on the server in environment variables and never reach the browser.
-- Use a fine-grained GitHub token limited to one repo, with only **Issues: read & write**.
+- Personal data is redacted before reports are written or sent, and you can add your own rules with `redact`.
+- Consent is required by default, and each session can file at most 5 reports.
 - Session state carried by the client is HMAC-signed, so users can't forge evidence.
-- Built-in limits: consent is required, at most 5 reports per session, and the demo rate-limits requests by IP.
+
+## Development
+
+```bash
+npm install
+npm test        # node:test via tsx
+npm run typecheck
+```
 
 ## Roadmap
 
-A browser context collector, a Sentry sink, Linear and Jira sinks, and replay links.
+A browser context collector, a Sentry sink, Linear and Jira sinks, replay links, and an npm release.
 
 ## License
 

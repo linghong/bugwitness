@@ -1,17 +1,37 @@
 {
-  "name": "bugwitness-monorepo",
-  "private": true,
-  "workspaces": [
-    "packages/*",
-    "apps/*"
+  "name": "bugwitness",
+  "version": "0.1.0",
+  "description": "Let AI agents file actionable bug reports from user complaints and their own observations.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "keywords": [
+    "ai-agents",
+    "bug-report",
+    "llm",
+    "observability",
+    "github-issues"
   ],
   "scripts": {
-    "dev": "npm run dev -w apps/demo",
-    "build": "npm run build -w apps/demo",
-    "test": "npm test -w packages/bugwitness",
-    "typecheck": "npm run typecheck -w packages/bugwitness && npm run typecheck -w apps/demo"
+    "test": "node --import tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "playwright": "^1.54.2"
-  }
+    "@types/node": "^20.17.0",
+    "tsx": "^4.23.0",
+    "typescript": "^5.9.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/linghong/bugwitness.git"
+  },
+  "homepage": "https://github.com/linghong/bugwitness#readme"
 }
