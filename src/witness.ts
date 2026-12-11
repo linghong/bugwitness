@@ -7,6 +7,7 @@ import type {
   BugReport,
   BugReportInput,
   ErrorEvent,
+  LogEvent,
   ReportResult,
   ReportWriter,
   SerializedError,
@@ -134,18 +135,35 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
         if (requireConsent && input.userConsented !== true) {
           return { reported: false, results: [], reason: "User consent is required. Ask the user if you may send a bug report, then call again with userConsented: true." };
         }
-        const filed = events.filter((e) => e.type === "log" && e.message === "bugwitness:report_filed").length;
-        if (filed >= maxReports) return { reported: false, results: [], reason: "Report limit reached for this session." };
-
+        const filedLogs = events.filter(
+          (e): e is LogEvent => e.type === "log" && e.message === "bugwitness:report_filed",
+        );
         const snapshot = events.slice();
         const failedToolCalls = snapshot.filter((e): e is ToolCallEvent => e.type === "tool_call" && !e.ok);
         const errors = snapshot.filter((e): e is ErrorEvent => e.type === "error");
+        const fp = input.fingerprint ?? fingerprint(input, failedToolCalls, errors);
+
+        // Same bug already filed in this session: don't send it again.
+        const prior = filedLogs.find((e) => (e.data as { fingerprint?: string } | undefined)?.fingerprint === fp);
+        if (prior) {
+          const d = prior.data as { reportId?: string; links?: string[] };
+          return {
+            reported: true,
+            duplicate: true,
+            reportId: d.reportId,
+            fingerprint: fp,
+            results: [],
+            url: d.links?.[0],
+            reason: "Already reported in this session.",
+          };
+        }
+        if (filedLogs.length >= maxReports) return { reported: false, results: [], reason: "Report limit reached for this session." };
         const writeup = await writer.write({ input, events: snapshot, app: config.app });
 
         const report: BugReport = {
           id: `bw_${randomUUID().slice(0, 8)}`,
           createdAt: now(),
-          fingerprint: fingerprint(input, failedToolCalls, errors),
+          fingerprint: fp,
           app: config.app,
           sessionId: id,
           input,
@@ -168,12 +186,13 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
           if (r.ok && r.url) report.links!.push(r.url);
         }
         const ok = results.some((r) => r.ok);
-        if (ok) push({ type: "log", at: now(), level: "info", message: "bugwitness:report_filed", data: { reportId: report.id, links: report.links } });
+        if (ok) push({ type: "log", at: now(), level: "info", message: "bugwitness:report_filed", data: { reportId: report.id, fingerprint: fp, links: report.links } });
         return {
           reported: ok,
           reportId: report.id,
           fingerprint: report.fingerprint,
           results,
+          duplicate: results.some((r) => r.duplicate),
           url: report.links![0],
           reason: ok ? undefined : "All sinks failed: " + results.map((r) => `${r.sink}: ${r.error}`).join("; "),
         };
@@ -195,7 +214,8 @@ export function serializeError(err: unknown): SerializedError {
 
 /**
  * Groups reports of the same underlying bug: the first stack frame / tool + error
- * message with numbers and ids stripped. Falls back to the title.
+ * message with numbers and ids stripped; for silent bugs the tool the agent named;
+ * otherwise the title.
  */
 function fingerprint(input: BugReportInput, failed: ToolCallEvent[], errors: ErrorEvent[]): string {
   const norm = (s: string) => s.toLowerCase().replace(/[0-9a-f]{8,}|\d+/g, "#").replace(/\s+/g, " ").trim();
@@ -205,6 +225,8 @@ function fingerprint(input: BugReportInput, failed: ToolCallEvent[], errors: Err
     ? `tool:${f.tool}:${norm(f.error?.message ?? JSON.stringify(f.output ?? ""))}`
     : e
       ? `error:${norm(e.error.message)}`
-      : `title:${norm(input.title)}`;
+      : input.relatedTool
+        ? `silent:${norm(input.relatedTool)}`
+        : `title:${norm(input.title)}`;
   return createHash("sha256").update(basis).digest("hex").slice(0, 12);
 }

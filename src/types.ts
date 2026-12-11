@@ -62,6 +62,10 @@ export interface BugReportInput {
   userConsented?: boolean;
   /** Optional browser-side context the developer chooses to forward. */
   clientContext?: Record<string, unknown>;
+  /** For bugs where nothing threw: the tool whose result looked wrong. Groups duplicate reports. */
+  relatedTool?: string;
+  /** Developer override: reports with the same fingerprint are treated as the same bug. */
+  fingerprint?: string;
 }
 
 export interface ReportWriteup {
@@ -129,6 +133,8 @@ export interface ReportResult {
   reportId?: string;
   fingerprint?: string;
   results: SinkResult[];
+  /** True when this bug was already reported (in this session, or as an open issue). */
+  duplicate?: boolean;
   /** First successful URL (e.g. the GitHub issue), handy for telling the user. */
   url?: string;
   reason?: string;

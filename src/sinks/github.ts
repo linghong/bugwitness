@@ -9,6 +9,11 @@ export interface GitHubSinkOptions {
   labels?: string[];
   /** Comment on an existing open issue with the same fingerprint instead of opening a duplicate. Default true. */
   dedupe?: boolean;
+  /**
+   * Stop adding "seen again" comments once an issue has this many comments
+   * (repeats are still detected and linked, just silently). Default 10. 0 = never comment.
+   */
+  maxCommentsPerIssue?: number;
 }
 
 export function githubSink(opts: GitHubSinkOptions): Sink {
@@ -28,6 +33,10 @@ export function githubSink(opts: GitHubSinkOptions): Sink {
         if (opts.dedupe !== false) {
           const existing = await findOpenIssue(report.fingerprint);
           if (existing) {
+            const maxComments = opts.maxCommentsPerIssue ?? 10;
+            if ((existing.comments ?? 0) >= maxComments) {
+              return { sink: "github", ok: true, url: existing.html_url, id: existing.number, duplicate: true };
+            }
             await gh(`${api}/issues/${existing.number}/comments`, {
               method: "POST",
               body: JSON.stringify({
@@ -53,6 +62,7 @@ export function githubSink(opts: GitHubSinkOptions): Sink {
     const issues = (await gh(`${api}/issues?state=open&labels=bugwitness&per_page=100`)) as Array<{
       number: number;
       html_url: string;
+      comments?: number;
       body?: string | null;
       pull_request?: unknown;
     }>;

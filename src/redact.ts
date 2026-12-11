@@ -14,6 +14,8 @@ const PATTERNS: Array<[RegExp, string]> = [
   [/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, "[REDACTED_JWT]"],
   [/\bBearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [REDACTED]"],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[REDACTED_EMAIL]"],
+  // OS usernames inside file paths (stack traces)
+  [/(\/Users\/|\/home\/|[A-Za-z]:\\Users\\)[^/\\\s]+/g, "$1[user]"],
 ];
 
 // 13-19 digit card numbers, optionally separated by spaces or dashes.

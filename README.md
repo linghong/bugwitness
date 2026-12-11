@@ -55,6 +55,18 @@ return Response.json({ reply, witnessState: session.exportState() });
 
 You can also file reports without the agent, for example from a feedback button or an error boundary, with `session.report({ title, trigger, userDescription, userConsented: true })`.
 
+## No duplicate spam
+
+Each report gets a **fingerprint**: the failing tool plus its normalized error message. For bugs where nothing throws, it's the tool the agent names in `relatedTool`. You can also set your own `fingerprint`.
+
+| Situation | What happens |
+|---|---|
+| Same bug reported twice in one session | Sent only once. The second call returns `duplicate: true` and the original issue URL. |
+| Same bug from a different user, issue still open | No new issue. A "seen again" comment with that user's words is added. |
+| Issue already has 10 comments (`maxCommentsPerIssue`) | Repeats are still recognized, but nothing more is written to GitHub. |
+| Issue was closed (fixed) and the bug comes back | A new issue is opened, because that's a regression. |
+| More than 5 reports in one session (`maxReportsPerSession`) | Refused. |
+
 ## Sending issues to a private repo
 
 The issues can go to any repo your token can access, including a private one:

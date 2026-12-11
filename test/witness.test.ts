@@ -86,3 +86,31 @@ test("same bug gets the same fingerprint", async () => {
   }
   assert.equal(reports[0]!.fingerprint, reports[1]!.fingerprint);
 });
+
+test("the same bug is only sent once per session", async () => {
+  const { sink, reports } = memorySink();
+  const s = createBugWitness({ app: { name: "t" }, sinks: [sink] }).session();
+  await s.wrap("checkout", async () => { throw new TypeError("price is undefined"); })().catch(() => {});
+  const first = await s.report({ title: "Checkout crashes", trigger: "agent_observation", userConsented: true });
+  const again = await s.report({ title: "Checkout broken again", trigger: "user_complaint", userConsented: true });
+  assert.equal(first.reported, true);
+  assert.equal(again.duplicate, true);
+  assert.equal(again.url, first.url);
+  assert.equal(reports.length, 1);
+});
+
+test("silent bugs group by relatedTool, not by the wording of the title", async () => {
+  const fps: string[] = [];
+  for (const title of ["Coupon raises total", "Discount added instead of subtracted"]) {
+    const { sink } = memorySink();
+    const s = createBugWitness({ app: { name: "t" }, sinks: [sink] }).session();
+    const r = await s.report({ title, trigger: "user_complaint", relatedTool: "applyCoupon", userConsented: true });
+    fps.push(r.fingerprint!);
+  }
+  assert.equal(fps[0], fps[1]);
+});
+
+test("redacts OS usernames in stack-trace paths", () => {
+  assert.equal(redactString("at f (/Users/alice/app/x.js:1:2)"), "at f (/Users/[user]/app/x.js:1:2)");
+  assert.equal(redactString("/home/bob/srv/y.js"), "/home/[user]/srv/y.js");
+});
