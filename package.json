@@ -1,0 +1,14 @@
+{
+  "name": "bugwitness-monorepo",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w apps/demo",
+    "build": "npm run build -w apps/demo",
+    "test": "npm test -w packages/bugwitness",
+    "typecheck": "npm run typecheck -w packages/bugwitness && npm run typecheck -w apps/demo"
+  }
+}
