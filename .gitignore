@@ -7,3 +7,5 @@ node_modules
 .DS_Store
 video/out
 video/tmp
+next-env.d.ts
+*.tsbuildinfo
