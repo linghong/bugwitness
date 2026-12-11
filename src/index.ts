@@ -1,4 +1,4 @@
-export { createBugWitness, serializeError } from "./witness";
+export { agentView, createBugWitness, serializeError } from "./witness";
 export type { BugWitness, BugWitnessConfig, SessionOptions, WitnessSession } from "./witness";
 export { reportBugToolDefinition, toOpenAITool, toAnthropicTool } from "./tool";
 export type { ToolDefinition } from "./tool";

@@ -3,6 +3,7 @@ import { redact, truncate } from "./redact";
 import { decodeState, encodeState } from "./state";
 import { reportBugToolDefinition, type ToolDefinition } from "./tool";
 import type {
+  AgentReportView,
   AppInfo,
   BugReport,
   BugReportInput,
@@ -27,7 +28,10 @@ export interface BugWitnessConfig {
   secret?: string;
   /** Max events kept per session (oldest dropped first). Default 60. */
   maxEvents?: number;
-  /** Require `userConsented: true` before anything is sent. Default true. */
+  /**
+   * By default the agent decides whether to ask the user (see `userConsent`); a "declined"
+   * report is never filed. Set true to only file reports the user explicitly granted.
+   */
   requireConsent?: boolean;
   /** Max reports a single session may file. Default 5. */
   maxReportsPerSession?: number;
@@ -69,7 +73,7 @@ export interface WitnessSession {
 export function createBugWitness(config: BugWitnessConfig): BugWitness {
   const maxEvents = config.maxEvents ?? 60;
   const writer = config.writer ?? templateWriter();
-  const requireConsent = config.requireConsent ?? true;
+  const requireConsent = config.requireConsent ?? false;
   const maxReports = config.maxReportsPerSession ?? 5;
   const clean = <T>(v: T): T => {
     const r = redact(truncate(v));
@@ -103,6 +107,128 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
       }) as unknown as F;
     }
 
+    const lastIndex = (pred: (e: TraceEvent) => boolean) => {
+      for (let i = events.length - 1; i >= 0; i--) if (pred(events[i]!)) return i;
+      return -1;
+    };
+    const isLog = (msg: string) => (e: TraceEvent) => e.type === "log" && e.message === msg;
+    const askUser = (reason: string): ReportResult => {
+      push({ type: "log", at: now(), level: "info", message: "bugwitness:consent_requested" });
+      return { reported: false, code: "consent_required", results: [], reason };
+    };
+
+    /**
+     * `fromAgent`: consent claimed by the agent is verified. "granted"/"declined" only count after
+     * BugWitness asked for consent AND a new user message arrived, so an agent can't invent consent.
+     * Consent passed by your own code (e.g. a feedback form) is trusted.
+     */
+    async function fileReport(rawInput: BugReportInput, fromAgent: boolean): Promise<ReportResult> {
+      const input = clean(rawInput);
+      if (!input?.title || !input.trigger) return { reported: false, code: "invalid", results: [], reason: "title and trigger are required" };
+      const consent = input.userConsent ?? "not_asked";
+
+      if (fromAgent) {
+        const requested = lastIndex(isLog("bugwitness:consent_requested"));
+        const resolved = lastIndex(isLog("bugwitness:consent_resolved"));
+        const pending = requested > resolved;
+        const answered = pending && lastIndex((e) => e.type === "message" && e.role === "user") > requested;
+        if (pending && !answered) {
+          return { reported: false, code: "consent_required", results: [], reason: "Waiting for the user's answer. Ask them, and end your turn." };
+        }
+        if (consent !== "not_asked" && !answered) {
+          return askUser("You have not asked the user yet. Ask them if you may send this report, end your turn, then call again with their answer.");
+        }
+        if (consent === "not_asked" && (requireConsent || input.trigger === "user_complaint")) {
+          return askUser("User complaints need the user's permission. Ask them if you may send this report, end your turn, then call again with their answer.");
+        }
+        if (answered) push({ type: "log", at: now(), level: "info", message: "bugwitness:consent_resolved", data: { consent } });
+      } else if (requireConsent && consent !== "granted") {
+        return { reported: false, code: "consent_required", results: [], reason: "User consent is required." };
+      }
+      if (consent === "declined") {
+        return { reported: false, code: "declined", results: [], reason: "The user declined, so no report was filed." };
+      }
+      return send(input);
+    }
+
+    async function send(rawInput: BugReportInput): Promise<ReportResult> {
+      const filedLogs = events.filter(
+        (e): e is LogEvent => e.type === "log" && e.message === "bugwitness:report_filed",
+      );
+      // Without the user's permission, the report carries technical evidence only: no chat text.
+      const withUserContent = rawInput.userConsent === "granted";
+      const input: BugReportInput = withUserContent ? rawInput : { ...rawInput, userDescription: undefined };
+      const snapshot: TraceEvent[] = withUserContent
+        ? events.slice()
+        : events.map((e) => (e.type === "message" ? { ...e, content: "[chat message not included: no user consent]" } : e));
+      const failedToolCalls = snapshot.filter((e): e is ToolCallEvent => e.type === "tool_call" && !e.ok);
+      const errors = snapshot.filter((e): e is ErrorEvent => e.type === "error");
+      if (input.trigger === "agent_observation" && !failedToolCalls.length && !errors.length && !input.relatedTool) {
+        return {
+          reported: false,
+          code: "no_evidence",
+          results: [],
+          reason: "No evidence: an agent_observation needs a failed tool call, a recorded error, or relatedTool (the tool whose result looked wrong).",
+        };
+      }
+      const fp = input.fingerprint ?? fingerprint(input, failedToolCalls, errors);
+
+      // Same bug already filed in this session: don't send it again.
+      const prior = filedLogs.find((e) => (e.data as { fingerprint?: string } | undefined)?.fingerprint === fp);
+      if (prior) {
+        const d = prior.data as { reportId?: string; links?: string[] };
+        return {
+          reported: true,
+          duplicate: true,
+          reportId: d.reportId,
+          fingerprint: fp,
+          results: [],
+          url: d.links?.[0],
+          reason: "Already reported in this session.",
+        };
+      }
+      if (filedLogs.length >= maxReports) return { reported: false, code: "limit", results: [], reason: "Report limit reached for this session." };
+      const writeup = await writer.write({ input, events: snapshot, app: config.app });
+
+      const report: BugReport = {
+        id: `bw_${randomUUID().slice(0, 8)}`,
+        createdAt: now(),
+        fingerprint: fp,
+        app: config.app,
+        sessionId: id,
+        input,
+        writeup,
+        evidence: {
+          events: snapshot,
+          failedToolCalls,
+          errors,
+          clientContext: input.clientContext,
+          runtime: { node: process.version, platform: process.platform, sdk: "bugwitness@0.1.0" },
+        },
+        links: [],
+      };
+
+      // Sequential so later sinks (e.g. Slack) can link to earlier ones (e.g. the GitHub issue).
+      const results: SinkResult[] = [];
+      for (const sink of config.sinks) {
+        const r: SinkResult = await sink.send(report).catch((err: Error) => ({ sink: sink.name, ok: false, error: err.message }));
+        results.push(r);
+        if (r.ok && r.url) report.links!.push(r.url);
+      }
+      const ok = results.some((r) => r.ok);
+      if (ok) push({ type: "log", at: now(), level: "info", message: "bugwitness:report_filed", data: { reportId: report.id, fingerprint: fp, links: report.links } });
+      return {
+        reported: ok,
+        reportId: report.id,
+        fingerprint: report.fingerprint,
+        results,
+        duplicate: results.some((r) => r.duplicate),
+        url: report.links![0],
+        code: ok ? undefined : "sinks_failed",
+        reason: ok ? undefined : "All sinks failed: " + results.map((r) => `${r.sink}: ${r.error}`).join("; "),
+      };
+    }
+
     const self: WitnessSession = {
       id,
       get events() {
@@ -126,77 +252,10 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
       reportBugTool() {
         return {
           definition: reportBugToolDefinition,
-          execute: (args: unknown) => self.report(args as BugReportInput),
+          execute: (args: unknown) => fileReport(args as BugReportInput, true),
         };
       },
-      async report(rawInput) {
-        const input = clean(rawInput);
-        if (!input?.title || !input.trigger) return { reported: false, results: [], reason: "title and trigger are required" };
-        if (requireConsent && input.userConsented !== true) {
-          return { reported: false, results: [], reason: "User consent is required. Ask the user if you may send a bug report, then call again with userConsented: true." };
-        }
-        const filedLogs = events.filter(
-          (e): e is LogEvent => e.type === "log" && e.message === "bugwitness:report_filed",
-        );
-        const snapshot = events.slice();
-        const failedToolCalls = snapshot.filter((e): e is ToolCallEvent => e.type === "tool_call" && !e.ok);
-        const errors = snapshot.filter((e): e is ErrorEvent => e.type === "error");
-        const fp = input.fingerprint ?? fingerprint(input, failedToolCalls, errors);
-
-        // Same bug already filed in this session: don't send it again.
-        const prior = filedLogs.find((e) => (e.data as { fingerprint?: string } | undefined)?.fingerprint === fp);
-        if (prior) {
-          const d = prior.data as { reportId?: string; links?: string[] };
-          return {
-            reported: true,
-            duplicate: true,
-            reportId: d.reportId,
-            fingerprint: fp,
-            results: [],
-            url: d.links?.[0],
-            reason: "Already reported in this session.",
-          };
-        }
-        if (filedLogs.length >= maxReports) return { reported: false, results: [], reason: "Report limit reached for this session." };
-        const writeup = await writer.write({ input, events: snapshot, app: config.app });
-
-        const report: BugReport = {
-          id: `bw_${randomUUID().slice(0, 8)}`,
-          createdAt: now(),
-          fingerprint: fp,
-          app: config.app,
-          sessionId: id,
-          input,
-          writeup,
-          evidence: {
-            events: snapshot,
-            failedToolCalls,
-            errors,
-            clientContext: input.clientContext,
-            runtime: { node: process.version, platform: process.platform, sdk: "bugwitness@0.1.0" },
-          },
-          links: [],
-        };
-
-        // Sequential so later sinks (e.g. Slack) can link to earlier ones (e.g. the GitHub issue).
-        const results: SinkResult[] = [];
-        for (const sink of config.sinks) {
-          const r: SinkResult = await sink.send(report).catch((err: Error) => ({ sink: sink.name, ok: false, error: err.message }));
-          results.push(r);
-          if (r.ok && r.url) report.links!.push(r.url);
-        }
-        const ok = results.some((r) => r.ok);
-        if (ok) push({ type: "log", at: now(), level: "info", message: "bugwitness:report_filed", data: { reportId: report.id, fingerprint: fp, links: report.links } });
-        return {
-          reported: ok,
-          reportId: report.id,
-          fingerprint: report.fingerprint,
-          results,
-          duplicate: results.some((r) => r.duplicate),
-          url: report.links![0],
-          reason: ok ? undefined : "All sinks failed: " + results.map((r) => `${r.sink}: ${r.error}`).join("; "),
-        };
-      },
+      report: (input) => fileReport(input, false),
       exportState() {
         return encodeState({ sessionId: id, events }, config.secret);
       },
@@ -205,6 +264,22 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
   }
 
   return { session, config };
+}
+
+/** Convert a ReportResult into what the agent should see: no URLs or internals. */
+export function agentView(r: ReportResult): AgentReportView {
+  if (!r.reported) {
+    const notes: Record<string, string> = {
+      declined: "Not filed: the user declined.",
+      consent_required: "Not filed yet: ask the user for permission first, then call report_bug again with userConsent 'granted' or 'declined'.",
+      no_evidence: "Not filed: no evidence of a bug (no failed tool call and no relatedTool). If the data looks fine, explain it to the user.",
+      limit: "Not filed: report limit reached for this conversation.",
+    };
+    return { reported: false, alreadyKnown: false, note: notes[r.code ?? ""] ?? "Not filed." };
+  }
+  return r.duplicate
+    ? { reported: true, alreadyKnown: true, note: "The team already knows about this problem." }
+    : { reported: true, alreadyKnown: false, note: "The team has been notified." };
 }
 
 export function serializeError(err: unknown): SerializedError {

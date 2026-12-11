@@ -48,7 +48,7 @@ export function renderMarkdown(r: BugReport): string {
     lines.push("<details><summary>Client context</summary>", "", "```json", JSON.stringify(r.evidence.clientContext, null, 2), "```", "</details>", "");
   }
   lines.push("<details><summary>Runtime</summary>", "", "```json", JSON.stringify(r.evidence.runtime, null, 2), "```", "</details>", "");
-  lines.push("---", `<sub>Report \`${r.id}\` · session \`${r.sessionId}\` · fingerprint \`${r.fingerprint}\` · personal data redacted · user consent: ${r.input.userConsented ? "yes" : "n/a"}</sub>`);
+  lines.push("---", `<sub>Report \`${r.id}\` · session \`${r.sessionId}\` · fingerprint \`${r.fingerprint}\` · personal data redacted · user consent: ${(r.input.userConsent ?? "not_asked").replace("_", " ")}</sub>`);
   lines.push(fingerprintMarker(r.fingerprint));
   return lines.join("\n");
 }

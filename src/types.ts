@@ -47,6 +47,8 @@ export interface LogEvent extends BaseEvent {
 
 export type TraceEvent = MessageEvent | ToolCallEvent | ErrorEvent | LogEvent;
 
+export type UserConsent = "not_asked" | "granted" | "declined";
+
 /** What the agent (or developer) says when filing a report. */
 export interface BugReportInput {
   title: string;
@@ -58,8 +60,12 @@ export interface BugReportInput {
   expectedBehavior?: string;
   actualBehavior?: string;
   severity?: Severity;
-  /** Must be true unless consent is disabled in config. */
-  userConsented?: boolean;
+  /**
+   * "not_asked": the agent decided this report needs no permission (e.g. an error it noticed itself).
+   * "granted": the user agreed. "declined": the user said no, so nothing is filed.
+   * Defaults to "not_asked". With `requireConsent: true`, only "granted" is filed.
+   */
+  userConsent?: UserConsent;
   /** Optional browser-side context the developer chooses to forward. */
   clientContext?: Record<string, unknown>;
   /** For bugs where nothing threw: the tool whose result looked wrong. Groups duplicate reports. */
@@ -128,14 +134,25 @@ export interface ReportWriter {
   }): Promise<ReportWriteup>;
 }
 
+export type ReportRefusal = "invalid" | "declined" | "consent_required" | "no_evidence" | "limit" | "sinks_failed";
+
 export interface ReportResult {
   reported: boolean;
+  /** Why nothing was filed (when `reported` is false). */
+  code?: ReportRefusal;
   reportId?: string;
   fingerprint?: string;
   results: SinkResult[];
   /** True when this bug was already reported (in this session, or as an open issue). */
   duplicate?: boolean;
-  /** First successful URL (e.g. the GitHub issue), handy for telling the user. */
+  /** First successful URL (e.g. the GitHub issue). For developers; use `agentView()` for the agent. */
   url?: string;
   reason?: string;
+}
+
+/** What to hand back to the agent: no issue URLs, ids or sink errors, so nothing internal reaches the user. */
+export interface AgentReportView {
+  reported: boolean;
+  alreadyKnown: boolean;
+  note: string;
 }

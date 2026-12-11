@@ -18,7 +18,7 @@ agent notices ──┘   + recorded trace       └─► Slack / any webhook
 ```
 
 1. **Record:** `session.wrapTools(tools)` logs every tool call: its input, output, thrown error and timing. Chat messages and errors go into the same trace.
-2. **Ask:** the agent gets a `report_bug` tool. It asks the user before filing, and nothing is sent unless `userConsented: true`.
+2. **Decide:** the agent gets a `report_bug` tool. Problems it notices itself are filed quietly. A user's complaint is filed only after the user agrees (see [Permission](#permission)).
 3. **Redact:** emails, phone numbers, card numbers, tokens and keys are removed before anything leaves the server.
 4. **Write:** an LLM turns the trace into a title, summary, repro steps, and expected vs. actual behavior. If no LLM is configured, a template writer is used.
 5. **Send:** the report goes to GitHub Issues, where the same bug updates its existing issue instead of opening a new one, and to webhooks or Slack.
@@ -34,7 +34,7 @@ The package ships TypeScript source. In Next.js, add `transpilePackages: ["bugwi
 ## Quick start
 
 ```ts
-import { createBugWitness, githubSink, openAIWriter, toOpenAITool } from "bugwitness";
+import { agentView, createBugWitness, githubSink, openAIWriter, toOpenAITool } from "bugwitness";
 
 const witness = createBugWitness({
   app: { name: "My Shop", version: "1.4.2" },
@@ -49,11 +49,25 @@ const tools = session.wrapTools({ checkout, applyCoupon, searchProducts });
 const reportBug = session.reportBugTool(); // { definition, execute }
 
 // give the agent your tools + toOpenAITool(reportBug.definition)  (or toAnthropicTool)
-// when it calls report_bug → await reportBug.execute(args)
+// when it calls report_bug:
+const result = await reportBug.execute(args); // full result for you (issue URL etc.)
+const forModel = agentView(result);           // what the agent sees: no links or internals
 return Response.json({ reply, witnessState: session.exportState() });
 ```
 
-You can also file reports without the agent, for example from a feedback button or an error boundary, with `session.report({ title, trigger, userDescription, userConsented: true })`.
+You can also file reports without the agent, for example from a feedback button or an error boundary, with `session.report({ title, trigger: "manual", userDescription, userConsent: "granted" })`. Consent passed by your own code is trusted.
+
+## Permission
+
+| Situation | What the agent does | Filed? |
+|---|---|---|
+| A tool fails or returns a clearly wrong result | Files right away (`userConsent: "not_asked"`). It doesn't mention the report and just tells the user simply that something went wrong. | ✅ quietly, technical evidence only (no chat text) |
+| The user complains and the agent confirms the bug | Asks "May I send this to our team?" | ✅ only if the user says yes, including their words |
+| The user complains but the data is fine | Explains. Silent reports need evidence: a failed tool call, an error, or `relatedTool`. | ❌ |
+
+**The agent can't fake consent.** For a complaint, BugWitness itself requests permission. It accepts `"granted"` or `"declined"` only after a new user message arrives. While it waits for the answer, it also refuses silent reports, so the agent can't re-file the complaint quietly. Set `requireConsent: true` to require permission for every report.
+
+**Nothing internal reaches the user.** `agentView(result)` gives the agent only `{ reported, alreadyKnown, note }`, without issue links, error messages or sink details. Give your agent generic tool errors too, since BugWitness keeps the real ones for the issue.
 
 ## No duplicate spam
 
