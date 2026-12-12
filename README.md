@@ -56,6 +56,15 @@ const forModel = agentView(result);           // what the agent sees: no links o
 return Response.json({ reply, witnessState: session.exportState() });
 ```
 
+### Integration checklist (for you or your coding agent)
+
+- **No keys yet? Start with `consoleSink()`.** Reports print to the terminal, so development works without a GitHub token. Add `githubSink` / `sentrySink` only when their env vars are set.
+- **Record the chat:** call `session.recordMessage("user", text)` and `session.recordMessage("assistant", reply)` each turn. The permission check for complaints reads these messages.
+- **Give the agent `agentView(result)`, never the raw result.** The raw result contains issue URLs and internals that customers shouldn't see.
+- **Stateless servers:** send `session.exportState()` to the client with each reply and pass it back as `witness.session({ state })` on the next request, so the trace and pending permission requests survive between messages.
+- **TypeScript setup:** the package ships `.ts` source. Run with `tsx` or a bundler (`"moduleResolution": "Bundler"`); in Next.js add `transpilePackages: ["bugwitness"]`.
+- **The AI write-up costs one LLM call per new report** (`openAIWriter` defaults to `gpt-4o-mini`). Leave `writer` out to use the free template.
+
 ### Any LLM, or none
 
 The report writer is optional. Without one, reports are built from a plain template and no LLM is called. `openAIWriter` works with any OpenAI-compatible API through `baseURL` (for example OpenRouter, Groq, Together or a local Ollama server):
