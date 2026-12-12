@@ -1,6 +1,6 @@
 {
   "name": "bugwitness",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Let AI agents file actionable bug reports from user complaints and their own observations.",
   "license": "MIT",
   "type": "module",

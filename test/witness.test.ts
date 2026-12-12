@@ -200,3 +200,25 @@ test("reports filed without consent contain no chat text", async () => {
   assert.ok(!md.includes("Dana"));
   assert.match(md, /boom/);
 });
+
+test("consent counts when the agent asked in its previous reply (no tool call needed first)", async () => {
+  const { sink, reports } = memorySink();
+  const s = createBugWitness({ app: { name: "t" }, sinks: [sink] }).session();
+  const tool = s.reportBugTool();
+  s.recordMessage("user", "why do the socks have no price? broken!");
+  s.recordMessage("assistant", "That looks like a problem on our side. May I send this to our team so they can fix it?");
+  s.recordMessage("user", "yes please");
+  const r = await tool.execute({ title: "Socks have no price", trigger: "user_complaint", relatedTool: "search", userConsent: "granted" });
+  assert.equal(r.reported, true);
+  assert.equal(reports.length, 1);
+});
+
+test("an unrelated earlier question is not consent", async () => {
+  const { sink, reports } = memorySink();
+  const s = createBugWitness({ app: { name: "t" }, sinks: [sink] }).session();
+  s.recordMessage("assistant", "Hi! What are you shopping for today?");
+  s.recordMessage("user", "checkout is broken");
+  const r = await s.reportBugTool().execute({ title: "x", trigger: "user_complaint", userConsent: "granted" });
+  assert.equal(r.code, "consent_required");
+  assert.equal(reports.length, 0);
+});

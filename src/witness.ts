@@ -10,6 +10,7 @@ import type {
   BugReportInput,
   ErrorEvent,
   LogEvent,
+  MessageEvent,
   ReportResult,
   ReportWriter,
   SerializedError,
@@ -124,6 +125,10 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
       for (let i = events.length - 1; i >= 0; i--) if (pred(events[i]!)) return i;
       return -1;
     };
+    const lastIndexBefore = (end: number, pred: (e: TraceEvent) => boolean) => {
+      for (let i = end - 1; i >= 0; i--) if (pred(events[i]!)) return i;
+      return -1;
+    };
     const isLog = (msg: string) => (e: TraceEvent) => e.type === "log" && e.message === msg;
     const askUser = (reason: string): ReportResult => {
       push({ type: "log", at: now(), level: "info", message: "bugwitness:consent_requested" });
@@ -144,8 +149,13 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
         const requested = lastIndex(isLog("bugwitness:consent_requested"));
         const resolved = lastIndex(isLog("bugwitness:consent_resolved"));
         const pending = requested > resolved;
-        const answered = pending && lastIndex((e) => e.type === "message" && e.role === "user") > requested;
-        if (pending && !answered) {
+        const lastUser = lastIndex((e) => e.type === "message" && e.role === "user");
+        // The user answered a question: either BugWitness asked for consent earlier, or the agent's
+        // previous reply asked the user something (agents usually ask in text before calling).
+        const prevAssistant = lastUser < 0 ? -1 : lastIndexBefore(lastUser, (e) => e.type === "message" && e.role === "assistant");
+        const agentAsked = prevAssistant >= 0 && asksPermission((events[prevAssistant] as MessageEvent).content);
+        const answered = (pending && lastUser > requested) || agentAsked;
+        if (pending && lastUser <= requested) {
           return { reported: false, code: "consent_required", results: [], reason: "Waiting for the user's answer. Ask them, and end your turn." };
         }
         if (consent !== "not_asked" && !answered) {
@@ -216,7 +226,7 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
           failedToolCalls,
           errors,
           clientContext: input.clientContext,
-          runtime: { node: process.version, platform: process.platform, sdk: "bugwitness@0.3.0" },
+          runtime: { node: process.version, platform: process.platform, sdk: "bugwitness@0.3.1" },
         },
         links: [],
       };
@@ -288,6 +298,11 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
   }
 
   return { session, config };
+}
+
+/** Did this assistant message ask the user for permission to send/report something? */
+function asksPermission(text: string): boolean {
+  return text.includes("?") && /\b(send|report|share|pass|forward|submit|notify|team|developers?)\b/i.test(text);
 }
 
 /** Runs the verifier and lets each sink that supports it attach the outcome. Never throws. */
