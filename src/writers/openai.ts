@@ -57,7 +57,11 @@ export function openAIWriter(opts: OpenAIWriterOptions): ReportWriter {
           actualBehavior: str(parsed.actualBehavior, fallback.actualBehavior),
           suspectedCause: str(parsed.suspectedCause, fallback.suspectedCause),
           severity: SEVERITIES.includes(parsed.severity as Severity) ? (parsed.severity as Severity) : fallback.severity,
-          labels: Array.from(new Set([...fallback.labels, ...(Array.isArray(parsed.labels) ? parsed.labels.map(String) : [])])).slice(0, 8),
+          // Template labels plus at most 2 short, lowercase LLM labels, to keep the repo's label list tidy.
+          labels: Array.from(new Set([
+            ...fallback.labels,
+            ...(Array.isArray(parsed.labels) ? parsed.labels.map((l: unknown) => String(l).toLowerCase()).filter((l: string) => /^[a-z][a-z0-9-]{1,20}$/.test(l)).slice(0, 2) : []),
+          ])),
         };
       } catch (err) {
         console.warn("[bugwitness] LLM writer failed, using template:", (err as Error).message);
