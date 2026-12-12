@@ -95,6 +95,7 @@ BugWitness relies on the agent's judgment: whether a result is wrong, whether a 
 
 | Model (agent) | Status | What we saw in the demo's scenario tests |
 |---|---|---|
+| `gpt-4.1` | ✅ Tested, used by the live demo | 10 of 10 scenarios correct, and faster than `gpt-4.1-mini` |
 | `gpt-4.1-mini` | ✅ Tested, recommended minimum | 12 of 12 scenarios correct: quiet reports for crashes and wrong totals, permission asked for complaints, no report when nothing was wrong |
 | Stronger models (`gpt-4.1`, Claude Sonnet / Opus, …) | 👍 Expected to work | Not yet tested |
 | Claude Haiku 4.5 or newer | 👍 Expected to work | Not yet tested |
