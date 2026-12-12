@@ -33,5 +33,6 @@
     "type": "git",
     "url": "https://github.com/linghong/bugwitness.git"
   },
-  "homepage": "https://github.com/linghong/bugwitness#readme"
+  "homepage": "https://github.com/linghong/bugwitness#readme",
+  "author": "Linghong Chen"
 }
