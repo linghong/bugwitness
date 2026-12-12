@@ -4,7 +4,7 @@
 
 Your agent is the first to hear "checkout is broken." It is also the first to see a tool throw or return a total that makes no sense. Today that knowledge disappears when the chat ends. BugWitness is a small TypeScript SDK that records what the agent did, asks the user for consent, removes personal data, and files a GitHub issue a developer can act on.
 
-- **Live demo:** _<Vercel URL>_. Chat with the shop assistant, hit a bug, and let it file the report.
+- **Live demo:** **[bugwitness-demo.vercel.app](https://bugwitness-demo.vercel.app)**. Chat with the shop assistant, hit a bug, and let it file the report.
 - **Demo app and the issues it filed:** [linghong/bugwitness-demo](https://github.com/linghong/bugwitness-demo) · [filed issues](https://github.com/linghong/bugwitness-demo/issues?q=label%3Ademo-report)
 
 ## How it works
