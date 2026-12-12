@@ -9,9 +9,6 @@ export interface LLMWriterOptions {
   baseURL?: string;
 }
 
-/** @deprecated Use LLMWriterOptions. */
-export type OpenAIWriterOptions = LLMWriterOptions;
-
 const SYSTEM_PROMPT = `You are BugWitness, a senior QA engineer. You turn an AI agent's bug
 observation plus a trace of the session (messages, tool calls with inputs/outputs/errors,
 server errors) into a concise, actionable bug report for developers.
@@ -82,6 +79,3 @@ export function llmWriter(opts: LLMWriterOptions): ReportWriter {
 }
 
 const str = (v: unknown, d: string) => (typeof v === "string" && v.trim() ? v.trim() : d);
-
-/** @deprecated Same as llmWriter; kept for existing code. */
-export const openAIWriter = llmWriter;

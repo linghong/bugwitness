@@ -73,7 +73,7 @@ The report writer is optional. It is not a second agent: it makes one LLM call p
 writer: llmWriter({ apiKey, baseURL: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4" }),
 ```
 
-Or write your own: a writer is any object with `write({ input, events, app })` that returns a `ReportWriteup`. If the LLM call fails, the template is used instead. (`openAIWriter` is the old name for `llmWriter` and still works.) The agent itself can use OpenAI or Anthropic tool formats (`toOpenAITool`, `toAnthropicTool`).
+Or write your own: a writer is any object with `write({ input, events, app })` that returns a `ReportWriteup`. If the LLM call fails, the template is used instead. The agent itself can use OpenAI or Anthropic tool formats (`toOpenAITool`, `toAnthropicTool`).
 
 You can also file reports without the agent, for example from a feedback button or an error boundary, with `session.report({ title, trigger: "manual", userDescription, userConsent: "granted" })`. Consent passed by your own code is trusted.
 
