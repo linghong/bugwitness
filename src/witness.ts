@@ -203,7 +203,7 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
           failedToolCalls,
           errors,
           clientContext: input.clientContext,
-          runtime: { node: process.version, platform: process.platform, sdk: "bugwitness@0.1.0" },
+          runtime: { node: process.version, platform: process.platform, sdk: "bugwitness@0.2.0" },
         },
         links: [],
       };
