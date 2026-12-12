@@ -20,7 +20,7 @@ agent notices ──┘   + recorded trace       └─► Slack / any webhook
 1. **Record:** `session.wrapTools(tools)` logs every tool call: its input, output, thrown error and timing. Chat messages and errors go into the same trace.
 2. **Decide:** the agent gets a `report_bug` tool. Problems it notices itself are filed quietly. A user's complaint is filed only after the user agrees (see [Permission](#permission)).
 3. **Redact:** emails, phone numbers, card numbers, tokens and keys are removed before anything leaves the server.
-4. **Write:** an LLM turns the trace into a title, summary, repro steps, and expected vs. actual behavior. If no LLM is configured, a template writer is used.
+4. **Write (optional LLM):** an LLM of your choice turns the trace into a title, summary, repro steps, and expected vs. actual behavior. If no LLM is configured, a template writer is used.
 5. **Send:** the report goes to GitHub Issues, where the same bug updates its existing issue instead of opening a new one, and to Sentry, webhooks or Slack.
 6. **Verify (optional):** a sandbox replays the bug and comments ✅ reproduced or ⚠️ not reproduced on the issue.
 
@@ -55,6 +55,16 @@ const result = await reportBug.execute(args); // full result for you (issue URL 
 const forModel = agentView(result);           // what the agent sees: no links or internals
 return Response.json({ reply, witnessState: session.exportState() });
 ```
+
+### Any LLM, or none
+
+The report writer is optional. Without one, reports are built from a plain template and no LLM is called. `openAIWriter` works with any OpenAI-compatible API through `baseURL` (for example OpenRouter, Groq, Together or a local Ollama server):
+
+```ts
+writer: openAIWriter({ apiKey, baseURL: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4" }),
+```
+
+Or write your own: a writer is any object with `write({ input, events, app })` that returns a `ReportWriteup`. If the LLM call fails, the template is used instead. The agent itself can use OpenAI or Anthropic tool formats (`toOpenAITool`, `toAnthropicTool`).
 
 You can also file reports without the agent, for example from a feedback button or an error boundary, with `session.report({ title, trigger: "manual", userDescription, userConsent: "granted" })`. Consent passed by your own code is trusted.
 
