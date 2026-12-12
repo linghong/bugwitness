@@ -7,6 +7,8 @@ export type { GitHubSinkOptions } from "./sinks/github";
 export { webhookSink } from "./sinks/webhook";
 export type { WebhookSinkOptions } from "./sinks/webhook";
 export { consoleSink } from "./sinks/console";
+export { sentrySink } from "./sinks/sentry";
+export type { SentrySinkOptions } from "./sinks/sentry";
 export { openAIWriter } from "./writers/openai";
 export type { OpenAIWriterOptions } from "./writers/openai";
 export { templateWriter } from "./writers/template";

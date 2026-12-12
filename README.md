@@ -11,7 +11,7 @@ Your agent is the first to hear "checkout is broken." It is also the first to se
 
 ```
 user complaint ─┐                          ┌─► GitHub Issue (deduped by fingerprint)
-                ├─► agent calls report_bug ┤
+                ├─► agent calls report_bug ┼─► Sentry (grouped by fingerprint)
 agent notices ──┘   + recorded trace       └─► Slack / any webhook
                     + redaction
                     + LLM write-up
@@ -21,7 +21,7 @@ agent notices ──┘   + recorded trace       └─► Slack / any webhook
 2. **Decide:** the agent gets a `report_bug` tool. Problems it notices itself are filed quietly. A user's complaint is filed only after the user agrees (see [Permission](#permission)).
 3. **Redact:** emails, phone numbers, card numbers, tokens and keys are removed before anything leaves the server.
 4. **Write:** an LLM turns the trace into a title, summary, repro steps, and expected vs. actual behavior. If no LLM is configured, a template writer is used.
-5. **Send:** the report goes to GitHub Issues, where the same bug updates its existing issue instead of opening a new one, and to webhooks or Slack.
+5. **Send:** the report goes to GitHub Issues, where the same bug updates its existing issue instead of opening a new one, and to Sentry, webhooks or Slack.
 
 ## Install
 
@@ -107,6 +107,19 @@ Each report gets a **fingerprint**: the failing tool plus its normalized error m
 | Issue was closed (fixed) and the bug comes back | A new issue is opened, because that's a regression. |
 | More than 5 reports in one session (`maxReportsPerSession`) | Refused. |
 
+## Sentry
+
+```ts
+sinks: [githubSink({ ... }), sentrySink({ dsn: process.env.SENTRY_DSN! })]
+```
+
+Sentry only sees errors your code throws. BugWitness also sends the bugs it finds that **never throw**, like a coupon that raises the total, so they show up next to your crashes:
+
+- **Crashes** arrive as exceptions with a stack trace. **Silent bugs** arrive as messages tagged `bugwitness.crash: no (silent bug)`.
+- Events are grouped by the BugWitness fingerprint, so repeats of a bug become one Sentry issue.
+- The agent's trace appears as breadcrumbs. The write-up (summary, steps to reproduce, expected vs. actual) and the GitHub issue link appear under the **bugwitness** context. Put `sentrySink` after `githubSink` to get that link.
+- It talks to Sentry's API directly, so there's no `@sentry/node` dependency. The DSN can only send events, not read them.
+
 ## Sending issues to a private repo
 
 The issues can go to any repo your token can access, including a private one:
@@ -132,7 +145,7 @@ npm run typecheck
 
 ## Roadmap
 
-A browser context collector, a Sentry sink, Linear and Jira sinks, replay links, and an npm release.
+A browser context collector, Linear and Jira sinks, replay links, and an npm release.
 
 ## License
 
