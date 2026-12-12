@@ -102,6 +102,8 @@ export interface BugReport {
   };
   /** URLs created by sinks that already ran (e.g. the GitHub issue), so later sinks can link to them. */
   links?: string[];
+  /** Set once a verifier has re-run the bug in a sandbox. */
+  verification?: Verification;
 }
 
 export interface AppInfo {
@@ -123,6 +125,36 @@ export interface SinkResult {
 export interface Sink {
   name: string;
   send(report: BugReport): Promise<SinkResult>;
+  /** Optional: add a follow-up note (e.g. a sandbox verification) to what `send` created. */
+  annotate?(result: SinkResult, markdown: string): Promise<void>;
+}
+
+/** Outcome of re-running a reported bug in isolation. */
+export interface Verification {
+  status: "reproduced" | "not_reproduced" | "inconclusive";
+  /** One line for humans, e.g. "TypeError: Cannot read properties of undefined (reading 'price')". */
+  detail: string;
+  /** Trimmed stdout/stderr of the run. */
+  output?: string;
+  durationMs: number;
+  /** e.g. "sandcovery". */
+  verifier: string;
+}
+
+/**
+ * How to replay a bug in a sandbox: files to write and a command to run.
+ * The command must print a final line: `BUGWITNESS_RESULT {"reproduced": boolean, "detail": string}`.
+ */
+export interface ReproRecipe {
+  files: Record<string, string>;
+  command: string;
+}
+
+/** Re-runs a report's failing step in isolation, so reports prove themselves. */
+export interface Verifier {
+  name: string;
+  /** Return null when this report can't be replayed (nothing to verify). */
+  verify(report: BugReport): Promise<Verification | null>;
 }
 
 /** Turns raw evidence into a developer-ready writeup (usually an LLM). */
@@ -145,6 +177,8 @@ export interface ReportResult {
   results: SinkResult[];
   /** True when this bug was already reported (in this session, or as an open issue). */
   duplicate?: boolean;
+  /** Sandbox verification result, when it ran inside `report()` (not in `background`). */
+  verification?: Verification;
   /** First successful URL (e.g. the GitHub issue). For developers; use `agentView()` for the agent. */
   url?: string;
   reason?: string;

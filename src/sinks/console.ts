@@ -10,5 +10,8 @@ export function consoleSink(opts: { print?: (s: string) => void } = {}): Sink {
       print(`\n===== BugWitness report: ${report.writeup.title} =====\n${renderMarkdown(report)}\n`);
       return { sink: "console", ok: true, id: report.id };
     },
+    async annotate(result, markdown) {
+      print(`\n----- BugWitness follow-up for ${result.id} -----\n${markdown}\n`);
+    },
   };
 }

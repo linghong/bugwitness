@@ -22,6 +22,7 @@ agent notices ──┘   + recorded trace       └─► Slack / any webhook
 3. **Redact:** emails, phone numbers, card numbers, tokens and keys are removed before anything leaves the server.
 4. **Write:** an LLM turns the trace into a title, summary, repro steps, and expected vs. actual behavior. If no LLM is configured, a template writer is used.
 5. **Send:** the report goes to GitHub Issues, where the same bug updates its existing issue instead of opening a new one, and to Sentry, webhooks or Slack.
+6. **Verify (optional):** a sandbox replays the bug and comments ✅ reproduced or ⚠️ not reproduced on the issue.
 
 ## Install
 
@@ -107,6 +108,36 @@ Each report gets a **fingerprint**: the failing tool plus its normalized error m
 | Issue was closed (fixed) and the bug comes back | A new issue is opened, because that's a regression. |
 | More than 5 reports in one session (`maxReportsPerSession`) | Refused. |
 
+## Verified reproduction (sandboxes)
+
+AI-filed reports can be wrong. BugWitness can **prove them**: after a new bug is filed, a verifier replays the failing step in a throwaway sandbox and comments the result on the issue.
+
+> ### 🧪 Sandbox verification (sandcovery)
+> ✅ **Reproduced** in an isolated sandbox · 19.0 s
+> > Total is $273.90 but subtotal $249.00 − discount $24.90 = $224.10
+
+```ts
+import { sandcoveryVerifier } from "bugwitness";
+
+createBugWitness({
+  // ...
+  verifier: sandcoveryVerifier({
+    apiKey: process.env.SANDCOVERY_API_KEY!,
+    recipe: (report) => ({
+      files: { "replay.ts": buildReplayScript(report) },   // your code + the recorded inputs
+      command: "node --experimental-strip-types replay.ts", // prints BUGWITNESS_RESULT {...}
+    }),
+  }),
+  background: (task) => after(task), // Next.js/Vercel: verify after the response is sent
+});
+```
+
+- **[Sandcovery](https://www.sandcovery.com)** provides the sandboxes: create, run, delete, over plain HTTPS, so it works from serverless functions. Each sandbox deletes itself after `ttlSeconds` even if cleanup fails.
+- **You write the recipe**, because only your app knows how to replay its own actions. It returns the files and a command. The command prints `BUGWITNESS_RESULT {"reproduced": true, "detail": "..."}`. The demo's [`lib/repro.ts`](https://github.com/linghong/bugwitness-demo/blob/main/lib/repro.ts) replays the recorded cart and tool call against the real shop code.
+- **Outcomes:** ✅ reproduced, ⚠️ could not reproduce (a likely false alarm), or ❔ inconclusive.
+- **Only new bugs are verified.** Repeats don't start sandboxes. A failing verifier never blocks or breaks reporting.
+- **`Verifier` is an interface,** so other sandboxes (Docker, E2B, …) can be plugged in the same way.
+
 ## Sentry
 
 ```ts
@@ -145,7 +176,7 @@ npm run typecheck
 
 ## Roadmap
 
-A browser context collector, Linear and Jira sinks, replay links, and an npm release.
+A Docker verifier for self-hosting, a browser context collector, Linear and Jira sinks, and an npm release.
 
 ## License
 

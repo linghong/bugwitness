@@ -56,6 +56,10 @@ export function githubSink(opts: GitHubSinkOptions): Sink {
         return { sink: "github", ok: false, error: (err as Error).message };
       }
     },
+    async annotate(result: SinkResult, markdown: string) {
+      if (typeof result.id !== "number") return;
+      await gh(`${api}/issues/${result.id}/comments`, { method: "POST", body: JSON.stringify({ body: markdown }) });
+    },
   };
 
   async function findOpenIssue(fp: string) {

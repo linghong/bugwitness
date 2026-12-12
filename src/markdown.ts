@@ -1,4 +1,4 @@
-import type { BugReport, TraceEvent } from "./types";
+import type { BugReport, TraceEvent, Verification } from "./types";
 
 export function fingerprintMarker(fp: string) {
   return `<!-- bugwitness:fingerprint=${fp} -->`;
@@ -72,4 +72,22 @@ function eventDetail(e: TraceEvent): string {
     case "error": return `${e.error.name}: ${e.error.message}`;
     case "log": return e.message;
   }
+}
+
+const VERDICT: Record<Verification["status"], string> = {
+  reproduced: "✅ **Reproduced**",
+  not_reproduced: "⚠️ **Could not reproduce**: possibly a false alarm, or it depends on state the replay doesn't have",
+  inconclusive: "❔ **Inconclusive**",
+};
+
+/** Follow-up note posted after a sandbox re-ran the bug. */
+export function renderVerification(v: Verification): string {
+  const lines = [
+    `### 🧪 Sandbox verification (${v.verifier})`,
+    `${VERDICT[v.status]} in an isolated sandbox · ${(v.durationMs / 1000).toFixed(1)} s`,
+    "",
+    `> ${v.detail}`,
+  ];
+  if (v.output) lines.push("", "<details><summary>Sandbox output</summary>", "", "```", v.output, "```", "</details>");
+  return lines.join("\n");
 }

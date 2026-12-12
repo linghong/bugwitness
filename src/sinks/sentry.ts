@@ -92,7 +92,7 @@ export function sentrySink(opts: SentrySinkOptions): Sink {
           method: "POST",
           headers: {
             "content-type": "application/x-sentry-envelope",
-            "x-sentry-auth": `Sentry sentry_version=7, sentry_key=${publicKey}, sentry_client=bugwitness/0.2.0`,
+            "x-sentry-auth": `Sentry sentry_version=7, sentry_key=${publicKey}, sentry_client=bugwitness/0.3.0`,
           },
           body: envelope,
         });

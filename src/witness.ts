@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { renderVerification } from "./markdown";
 import { redact, truncate } from "./redact";
 import { decodeState, encodeState } from "./state";
 import { reportBugToolDefinition, type ToolDefinition } from "./tool";
@@ -15,6 +16,8 @@ import type {
   Sink,
   SinkResult,
   ToolCallEvent,
+  Verification,
+  Verifier,
   TraceEvent,
 } from "./types";
 import { templateWriter } from "./writers/template";
@@ -37,6 +40,16 @@ export interface BugWitnessConfig {
   maxReportsPerSession?: number;
   /** Extra redaction applied after the built-in rules. */
   redact?: (value: unknown) => unknown;
+  /**
+   * Re-run each newly filed bug in a sandbox and attach the result (e.g. a GitHub comment
+   * "✅ Reproduced"). Repeats of an already-filed bug are not re-verified.
+   */
+  verifier?: Verifier;
+  /**
+   * Runs slow follow-up work (verification) after your response is sent. On Vercel/Next.js pass
+   * `(task) => after(task)`; elsewhere omit it and the work is awaited inside `report()`.
+   */
+  background?: (task: () => Promise<void>) => void;
 }
 
 export interface SessionOptions {
@@ -203,7 +216,7 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
           failedToolCalls,
           errors,
           clientContext: input.clientContext,
-          runtime: { node: process.version, platform: process.platform, sdk: "bugwitness@0.2.0" },
+          runtime: { node: process.version, platform: process.platform, sdk: "bugwitness@0.3.0" },
         },
         links: [],
       };
@@ -216,6 +229,16 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
         if (r.ok && r.url) report.links!.push(r.url);
       }
       const ok = results.some((r) => r.ok);
+      // Verify only brand-new bugs, so repeats don't spin up sandboxes or add more comments.
+      let verification: Verification | undefined;
+      const isNew = results.some((r) => r.ok && !r.duplicate);
+      if (config.verifier && ok && isNew) {
+        const task = async () => {
+          verification = (await runVerification(config.verifier!, config.sinks, report, results)) ?? undefined;
+        };
+        if (config.background) config.background(task);
+        else await task();
+      }
       if (ok) push({ type: "log", at: now(), level: "info", message: "bugwitness:report_filed", data: { reportId: report.id, fingerprint: fp, links: report.links } });
       return {
         reported: ok,
@@ -223,6 +246,7 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
         fingerprint: report.fingerprint,
         results,
         duplicate: results.some((r) => r.duplicate),
+        verification,
         url: report.links![0],
         code: ok ? undefined : "sinks_failed",
         reason: ok ? undefined : "All sinks failed: " + results.map((r) => `${r.sink}: ${r.error}`).join("; "),
@@ -264,6 +288,27 @@ export function createBugWitness(config: BugWitnessConfig): BugWitness {
   }
 
   return { session, config };
+}
+
+/** Runs the verifier and lets each sink that supports it attach the outcome. Never throws. */
+async function runVerification(verifier: Verifier, sinks: Sink[], report: BugReport, results: SinkResult[]): Promise<Verification | null> {
+  let v: Verification | null;
+  try {
+    v = await verifier.verify(report);
+  } catch (err) {
+    v = { status: "inconclusive", detail: `Verifier failed: ${(err as Error).message}`, durationMs: 0, verifier: verifier.name };
+  }
+  if (!v) return null;
+  report.verification = v;
+  const note = renderVerification(v);
+  // Sinks are matched by name to the results they produced.
+  await Promise.all(
+    results.filter((r) => r.ok && !r.duplicate).map(async (r) => {
+      const sink = sinks.find((s) => s.name === r.sink);
+      await sink?.annotate?.(r, note).catch(() => {});
+    }),
+  );
+  return v;
 }
 
 /** Convert a ReportResult into what the agent should see: no URLs or internals. */
