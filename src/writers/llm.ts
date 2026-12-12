@@ -1,11 +1,16 @@
 import type { ReportWriter, ReportWriteup, Severity } from "../types";
 import { buildTemplateWriteup } from "./template";
 
-export interface OpenAIWriterOptions {
+export interface LLMWriterOptions {
   apiKey: string;
+  /** Model name at your provider. Default: "gpt-4o-mini" (OpenAI). */
   model?: string;
+  /** Any OpenAI-compatible endpoint, e.g. OpenRouter, Groq, Together, Ollama. Default: OpenAI. */
   baseURL?: string;
 }
+
+/** @deprecated Use LLMWriterOptions. */
+export type OpenAIWriterOptions = LLMWriterOptions;
 
 const SYSTEM_PROMPT = `You are BugWitness, a senior QA engineer. You turn an AI agent's bug
 observation plus a trace of the session (messages, tool calls with inputs/outputs/errors,
@@ -23,8 +28,13 @@ Respond with JSON only:
 
 const SEVERITIES: Severity[] = ["low", "medium", "high", "critical"];
 
-/** Uses the OpenAI Chat Completions API (no SDK dependency). Falls back to the template on failure. */
-export function openAIWriter(opts: OpenAIWriterOptions): ReportWriter {
+/**
+ * Optional report writer: one LLM call per new bug turns the evidence into a clean report
+ * (title, summary, steps, expected vs. actual, suspected cause, severity). It adds no new facts.
+ * Works with any provider that speaks the OpenAI chat-completions format (set baseURL + model).
+ * Falls back to the template writer if the call fails.
+ */
+export function llmWriter(opts: LLMWriterOptions): ReportWriter {
   const model = opts.model ?? "gpt-4o-mini";
   const baseURL = (opts.baseURL ?? "https://api.openai.com/v1").replace(/\/$/, "");
 
@@ -72,3 +82,6 @@ export function openAIWriter(opts: OpenAIWriterOptions): ReportWriter {
 }
 
 const str = (v: unknown, d: string) => (typeof v === "string" && v.trim() ? v.trim() : d);
+
+/** @deprecated Same as llmWriter; kept for existing code. */
+export const openAIWriter = llmWriter;

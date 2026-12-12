@@ -35,12 +35,12 @@ The package ships TypeScript source. In Next.js, add `transpilePackages: ["bugwi
 ## Quick start
 
 ```ts
-import { agentView, createBugWitness, githubSink, openAIWriter, toOpenAITool } from "bugwitness";
+import { agentView, createBugWitness, githubSink, llmWriter, toOpenAITool } from "bugwitness";
 
 const witness = createBugWitness({
   app: { name: "My Shop", version: "1.4.2" },
   sinks: [githubSink({ token: process.env.GITHUB_TOKEN!, owner: "me", repo: "my-shop" })],
-  writer: openAIWriter({ apiKey: process.env.OPENAI_API_KEY! }),
+  writer: llmWriter({ apiKey: process.env.OPENAI_API_KEY! }), // optional; see "Any LLM, or none"
   secret: process.env.BUGWITNESS_SECRET, // signs carried-over session state
 });
 
@@ -63,17 +63,17 @@ return Response.json({ reply, witnessState: session.exportState() });
 - **Give the agent `agentView(result)`, never the raw result.** The raw result contains issue URLs and internals that customers shouldn't see.
 - **Stateless servers:** send `session.exportState()` to the client with each reply and pass it back as `witness.session({ state })` on the next request, so the trace and pending permission requests survive between messages.
 - **TypeScript setup:** the package ships `.ts` source. Run with `tsx` or a bundler (`"moduleResolution": "Bundler"`); in Next.js add `transpilePackages: ["bugwitness"]`.
-- **The AI write-up costs one LLM call per new report** (`openAIWriter` defaults to `gpt-4o-mini`). Leave `writer` out to use the free template.
+- **The AI write-up costs one LLM call per new report** (`llmWriter` defaults to OpenAI `gpt-4o-mini`). Leave `writer` out to use the free template.
 
 ### Any LLM, or none
 
-The report writer is optional. Without one, reports are built from a plain template and no LLM is called. `openAIWriter` works with any OpenAI-compatible API through `baseURL` (for example OpenRouter, Groq, Together or a local Ollama server):
+The report writer is optional. It is not a second agent: it makes one LLM call per new bug to turn the evidence into a clean report (title, steps, expected vs. actual, suspected cause), adding no new facts. Without one, reports are built from a plain template and no LLM is called. `llmWriter` works with any OpenAI-compatible API through `baseURL` (for example OpenRouter, Groq, Together or a local Ollama server):
 
 ```ts
-writer: openAIWriter({ apiKey, baseURL: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4" }),
+writer: llmWriter({ apiKey, baseURL: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4" }),
 ```
 
-Or write your own: a writer is any object with `write({ input, events, app })` that returns a `ReportWriteup`. If the LLM call fails, the template is used instead. The agent itself can use OpenAI or Anthropic tool formats (`toOpenAITool`, `toAnthropicTool`).
+Or write your own: a writer is any object with `write({ input, events, app })` that returns a `ReportWriteup`. If the LLM call fails, the template is used instead. (`openAIWriter` is the old name for `llmWriter` and still works.) The agent itself can use OpenAI or Anthropic tool formats (`toOpenAITool`, `toAnthropicTool`).
 
 You can also file reports without the agent, for example from a feedback button or an error boundary, with `session.report({ title, trigger: "manual", userDescription, userConsent: "granted" })`. Consent passed by your own code is trusted.
 
