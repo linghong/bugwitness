@@ -164,7 +164,7 @@ createBugWitness({
 sinks: [githubSink({ ... }), sentrySink({ dsn: process.env.SENTRY_DSN! })]
 ```
 
-Sentry only sees errors your code throws. BugWitness also sends the bugs it finds that **never throw**, like a coupon that raises the total, so they show up next to your crashes:
+Sentry catches errors your code throws. A silent bug, like a coupon that raises the total, **never throws**, so it never reaches Sentry unless you write a check for it. BugWitness sends the bugs your agent finds, so they show up next to your crashes:
 
 - **Crashes** arrive as exceptions with a stack trace. **Silent bugs** arrive as messages tagged `bugwitness.crash: no (silent bug)`.
 - Events are grouped by the BugWitness fingerprint, so repeats of a bug become one Sentry issue.
