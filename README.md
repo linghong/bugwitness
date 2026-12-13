@@ -85,7 +85,7 @@ You can also file reports without the agent, for example from a feedback button 
 | The user complains and the agent confirms the bug | Asks "May I send this to our team?" | ✅ only if the user says yes, including their words |
 | The user complains but the data is fine | Explains. Silent reports need evidence: a failed tool call, an error, or `relatedTool`. | ❌ |
 
-**The agent can't fake consent.** For a complaint, BugWitness itself requests permission. It accepts `"granted"` or `"declined"` only after a new user message arrives. While it waits for the answer, it also refuses silent reports, so the agent can't re-file the complaint quietly. Set `requireConsent: true` to require permission for every report.
+**The agent can't skip asking.** A complaint is filed only after a permission question (from BugWitness or the agent) and a new user reply. It accepts `"granted"` or `"declined"` only after a new user message arrives. While it waits for the answer, it also refuses silent reports, so the agent can't re-file the complaint quietly. Set `requireConsent: true` to require permission for every report.
 
 **Nothing internal reaches the user.** `agentView(result)` gives the agent only `{ reported, alreadyKnown, note }`, without issue links, error messages or sink details. Give your agent generic tool errors too, since BugWitness keeps the real ones for the issue.
 
@@ -107,7 +107,7 @@ BugWitness can't choose your agent's model. Your app runs the agent, and BugWitn
 
 Even strong models can be tricked, so the rules that must never break are enforced in code:
 
-- **Consent can't be faked.** A complaint is filed only after BugWitness asked and the user replied in a new message, and "no" means nothing is sent.
+- **Consent can't be faked.** A complaint is filed only after the user was asked and replied in a new message, and "no" means nothing is sent.
 - **Quiet reports need evidence:** a failed tool call, a recorded error, or a named `relatedTool`.
 - **Quiet reports carry no chat text,** only technical evidence.
 - **Limits:** at most 5 reports per session, each bug filed once per session, and repeat comments on an issue capped at 10.
